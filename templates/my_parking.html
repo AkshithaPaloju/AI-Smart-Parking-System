@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}My Parking Information{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div><h2><i class="bi bi-card-list text-primary"></i> My Parking Information</h2><p class="text-muted mb-0">Your reservations and live parking timer.</p></div>
+  <a href="{{ url_for('main.find_parking') }}" class="btn btn-success">Find Parking</a>
+</div>
+<div class="alert alert-info">Allow browser notifications on this device to receive a reminder when your booked time ends. Keep this page open for live countdown updates.</div>
+{% if bookings %}
+<div class="row g-3">
+{% for b in bookings %}
+<div class="col-lg-6"><div class="card shadow-sm h-100"><div class="card-body">
+  <div class="d-flex justify-content-between align-items-start"><h5>Booking #{{ b.id }} — Slot {{ b.slot.slot_number }}</h5>
+    <span class="badge bg-{{ 'success' if b.status == 'active' else ('danger' if b.status == 'cancelled' else 'secondary') }}">{{ b.status|title }}</span>
+  </div>
+  <div class="row mt-2">
+    <div class="col-6 mb-2"><small class="text-muted">Location</small><div>{{ b.slot.location }}</div></div>
+    <div class="col-6 mb-2"><small class="text-muted">Vehicle</small><div>{{ b.vehicle_number or 'Not provided' }}</div></div>
+    <div class="col-6 mb-2"><small class="text-muted">Slot status</small><div>{{ b.slot.status|title }}</div></div>
+    <div class="col-6 mb-2"><small class="text-muted">Arrival / start</small><div>{% if b.verified %}{{ b.start_time.strftime('%d %b %Y, %I:%M %p') }}{% else %}Waiting for vehicle arrival{% endif %}</div></div>
+    <div class="col-6 mb-2"><small class="text-muted">End time</small><div>{% if b.verified %}{{ b.end_time.strftime('%d %b %Y, %I:%M %p') }}{% else %}Set at arrival{% endif %}</div></div>
+  </div>
+  {% if b.status == 'active' and not b.verified %}
+    <div class="alert alert-warning py-2">Reservation confirmed. Countdown has not started yet.</div>
+    <form method="POST" action="{{ url_for('main.check_in', booking_id=b.id) }}">
+      <button class="btn btn-success btn-sm">Vehicle Arrived — Start Timer</button>
+    </form>
+    <small class="text-muted d-block mt-2">Demo check-in button. In a real installation, the entrance/slot sensor or attendant system should call the check-in endpoint.</small>
+  {% elif b.status == 'active' and b.verified %}
+    <div class="alert alert-success py-2"><strong>Countdown:</strong> <span class="countdown" data-booking-id="{{ b.id }}" data-end="{{ b.end_time.timestamp()|int }}">Loading…</span></div>
+  {% endif %}
+  {% if b.status == 'active' %}
+    <form class="mt-2" method="POST" action="{{ url_for('main.cancel_booking', booking_id=b.id) }}" onsubmit="return confirm('Cancel this booking?');">
+      <button class="btn btn-sm btn-outline-danger">Cancel Booking</button>
+    </form>
+  {% endif %}
+</div></div></div>
+{% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="card-body text-center py-5"><i class="bi bi-calendar2-x fs-1 text-muted"></i><h5 class="mt-3">No parking bookings yet</h5><p class="text-muted">Your bookings will appear here after you reserve a slot.</p><a href="{{ url_for('main.find_parking') }}" class="btn btn-success">Find Parking</a></div></div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  if ("Notification" in window && Notification.permission === "default") {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  const notified = new Set();
+  function updateTimers() {
+    document.querySelectorAll(".countdown").forEach(el => {
+      const end = Number(el.dataset.end) * 1000;
+      const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
+      el.textContent = left ? `${h}h ${m}m ${s}s remaining` : "Time expired";
+      if (!left && !notified.has(el.dataset.bookingId)) {
+        notified.add(el.dataset.bookingId);
+        if ("Notification" in window && Notification.permission === "granted") {
+          new Notification("SmartPark AI", { body: `Your parking time for slot booking #${el.dataset.bookingId} has ended.` });
+        }
+      }
+    });
+  }
+  updateTimers();
+  setInterval(updateTimers, 1000);
+  // Refresh after sensor changes so the page reflects completed bookings and slot status.
+  setInterval(async () => {
+    try {
+      const r = await fetch("{{ url_for('main.my_status') }}");
+      if (r.ok) {
+        const data = await r.json();
+        document.querySelectorAll(".countdown").forEach(el => {
+          const item = data.items.find(x => String(x.id) === el.dataset.bookingId);
+          if (item && item.expired && !notified.has(el.dataset.bookingId)) {
+            notified.add(el.dataset.bookingId);
+            if ("Notification" in window && Notification.permission === "granted")
+              new Notification("SmartPark AI", { body: `Your parking time for slot ${item.slot} has ended.` });
+          }
+        });
+      }
+    } catch (e) {}
+  }, 15000);
+})();
+</script>
+{% endblock %}

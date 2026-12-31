@@ -1,0 +1,17 @@
+.hero {
+  background: linear-gradient(135deg, #1e3c72, #2a5298);
+}
+
+.stat-card {
+  border: none;
+  border-radius: 14px;
+  transition: transform 0.2s;
+}
+
+.stat-card:hover {
+  transform: translateY(-4px);
+}
+
+.card {
+  border-radius: 14px;
+}
